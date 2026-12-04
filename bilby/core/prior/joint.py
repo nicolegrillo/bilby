@@ -907,6 +907,63 @@ class ZukoJointPriorTransformed(BaseJointPriorDist):
         return lnprob
 
 
+class ZukoJointPriorTransformedFromFile(ZukoJointPriorTransformed):
+    """
+    ZukoJointPriorTransformed loaded from a single .pt bundle, so that it can be built from a
+    string (e.g. from a dingo yaml) with only literal arguments:
+
+        ZukoJointPriorTransformedFromFile(path='/abs/path/bundle.pt')
+        ZukoJointPriorTransformedFromFile(path='/abs/path/bundle.pt', keep=['mass_ratio','chirp_mass'])
+
+    The bundle is created with `ZukoJointPriorTransformedFromFile.save_bundle(...)` and holds the
+    already-built flow plus the metadata (names, kinds, y_bounds, B).
+
+    keep: optional subset of parameter names. The prior then *samples* the joint flow and returns
+        only these columns (= marginal samples). Useful when a flow trained on e.g. (q, Mc, dL) is
+        used where dL is not a prior parameter (dingo intrinsic prior). With `keep` only sampling
+        is available: ln_prob / rescale of the marginal are not defined for a flow.
+    """
+
+    def __init__(self, path, keep=None):
+        bundle = torch.load(path, weights_only=False, map_location="cpu")
+        super().__init__(
+            names=list(bundle["names"]),
+            flow=bundle["flow"],
+            kinds=list(bundle["kinds"]),
+            y_bounds=bundle["y_bounds"],
+            B=float(bundle["B"]),
+        )
+        self.path = path
+        self._keep = None if keep is None else list(keep)
+        if self._keep is not None:
+            self._cols = [self.names.index(n) for n in self._keep]
+            self.names = list(self._keep)
+            self.num_vars = len(self.names)
+            self.bounds = {n: self.bounds[n] for n in self.names}
+
+    @staticmethod
+    def save_bundle(path, names, flow, kinds, y_bounds, B):
+        torch.save(
+            dict(names=list(names), flow=flow, kinds=[str(k) for k in kinds],
+                 y_bounds=np.asarray(y_bounds, dtype=float), B=float(B)),
+            path,
+        )
+
+    def _sample(self, size, **kwargs):
+        samps = super()._sample(size, **kwargs)
+        return samps if self._keep is None else samps[:, self._cols]
+
+    def _rescale(self, val, **kwargs):
+        if self._keep is not None:
+            raise NotImplementedError("rescale is not defined for a marginal of the flow (keep=...)")
+        return super()._rescale(val, **kwargs)
+
+    def _ln_prob(self, samp, lnprob, outbounds):
+        if self._keep is not None:
+            raise NotImplementedError("ln_prob is not defined for a marginal of the flow (keep=...)")
+        return super()._ln_prob(samp, lnprob, outbounds)
+
+
 class JointPrior(Prior):
     def __init__(self, dist, name=None, latex_label=None, unit=None):
         """This defines the single parameter Prior object for parameters that belong to a JointPriorDist
