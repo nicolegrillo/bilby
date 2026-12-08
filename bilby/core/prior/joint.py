@@ -941,6 +941,11 @@ class ZukoJointPriorTransformedFromFile(ZukoJointPriorTransformed):
             self.num_vars = len(self.names)
             self.bounds = {n: self.bounds[n] for n in self.names}
 
+    @property
+    def keep(self):
+        # get_instantiation_dict looks up each __init__ argument by name (for repr/to_json)
+        return self._keep
+
     @staticmethod
     def save_bundle(path, names, flow, kinds, y_bounds, B):
         torch.save(
